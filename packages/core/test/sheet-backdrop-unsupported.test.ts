@@ -8,7 +8,7 @@ Element.prototype.animate = function (_keyframes, options) {
   if (pseudoElement && backdropThrows) {
     throw new TypeError("'::backdrop' is an unsupported pseudo-element.")
   }
-  animated.push({ el: this, pseudo: pseudoElement })
+  animated.push({ el: this, pseudo: pseudoElement ?? undefined })
   return {
     onfinish: null,
     startTime: 0,
