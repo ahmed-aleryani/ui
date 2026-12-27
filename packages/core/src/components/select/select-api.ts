@@ -514,7 +514,10 @@ function selectApiBody(
         wheeled = false
         keyboard.onContentKeyDown(event)
       },
-      onTriggerKeyDown: keyboard.onTriggerKeyDown,
+      onTriggerKeyDown(event: KeyboardEvent, trigger: HTMLElement | undefined) {
+        wheeled = false
+        keyboard.onTriggerKeyDown(event, trigger)
+      },
       pointerPress: keyboard.pointerPress,
       consumePressClick: keyboard.consumePressClick,
       // Before the items mount, like on the server, the adapter finds the value's labels among its children.
