@@ -271,31 +271,30 @@ test.describe("pointer", () => {
 
   test("a wheel scroll moves the highlight to the item under the pointer", async ({
     page,
-    open,
   }) => {
-    await open("select", { long: "" })
+    await page.addStyleTag({
+      content: '[data-slot="select-content"] { max-height: 8rem !important }',
+    })
     await trigger(page).click()
     await waitForStill(listbox(page))
-    await option(page, "Item 2").hover()
-    await expect(option(page, "Item 2")).toHaveAttribute("data-highlighted", "")
-    const box = (await option(page, "Item 2").boundingBox())!
-    await page.mouse.wheel(0, 300)
-    await expect
-      .poll(() =>
-        page.evaluate(
-          ([x, y]) =>
-            document
-              .elementFromPoint(x, y)
-              ?.closest("[role=option]")
-              ?.hasAttribute("data-highlighted"),
-          [box.x + box.width / 2, box.y + box.height / 2]
-        )
-      )
-      .toBe(true)
-    await expect(option(page, "Item 2")).not.toHaveAttribute(
+    await option(page, "Banana").hover()
+    await expect(option(page, "Banana")).toHaveAttribute("data-highlighted", "")
+    const box = (await option(page, "Banana").boundingBox())!
+    await page.mouse.wheel(0, 40)
+    await expect(option(page, "Banana")).not.toHaveAttribute(
       "data-highlighted",
       ""
     )
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("[role=option]")
+            ?.hasAttribute("data-highlighted"),
+        [box.x + box.width / 2, box.y + box.height / 2]
+      )
+    ).toBe(true)
   })
 
   test("clicking outside closes without choosing", async ({ page }) => {
