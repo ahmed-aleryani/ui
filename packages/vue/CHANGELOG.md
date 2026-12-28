@@ -1,5 +1,14 @@
 # @ui-sdk/vue
 
+## 0.1.0-beta.27
+
+### Patch Changes
+
+- b9e0f50: A Field no longer takes a control inside a Menu opened within it, as for a Popover, Dialog, Drawer or Hover Card. A Field Label or Field Error inside the content of one of these popups, or of a Combobox or Date Picker, still belongs to its Field: an error there had stopped showing. In Angular, a Field on the same element as a popup's content keeps its own control.
+- 70b0230: `items` and `emptyItems` on Combobox, Select, Autocomplete, Command and Listbox take a readonly array, like a list declared `as const`, and a group's `items` can be readonly too.
+- 69ac149: An `id` on `PasswordInputControl` is the one the toggle's `aria-controls` names in server HTML too, not only once the page hydrates.
+- Updated @ui-sdk/core to 0.1.0-beta.27
+
 ## 0.1.0-beta.26
 
 ### Minor Changes
