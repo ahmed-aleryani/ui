@@ -345,9 +345,11 @@ function createDragSession(onDestroy?: (cleanup: () => void) => void) {
       }
     ) {
       const doc = el.ownerDocument
+      const view = doc.defaultView ?? window
       const ours = (event: PointerEvent) => event.pointerId === down.pointerId
       const stopWaiting = () => {
         offs.forEach((off) => off())
+        view.removeEventListener("blur", stopWaiting)
         if (running === waiting) {
           running = undefined
         }
@@ -394,6 +396,8 @@ function createDragSession(onDestroy?: (cleanup: () => void) => void) {
           capture: true,
         }),
       ]
+      // Like a drag, a press that loses focus is over: its release may never come.
+      view.addEventListener("blur", stopWaiting)
       const waiting = { down, cancel: stopWaiting }
       running = waiting
     },

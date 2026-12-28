@@ -137,6 +137,20 @@ describe("createDragSession", () => {
     }
   )
 
+  test("a press waiting in startOnMove that loses focus stops waiting, so a hovering pen moves nothing", () => {
+    const { drags, el } = session()
+    const pick = vi.fn(() => true)
+    const down = press("pointerdown", { pointerType: "pen" })
+    drags.accepts(down)
+    drags.startOnMove(el, down, { pick, onMove: () => {}, onEnd: () => {} })
+    window.dispatchEvent(new Event("blur"))
+    document.dispatchEvent(
+      press("pointermove", { pointerType: "pen", buttons: 0, clientX: 20 })
+    )
+    expect(pick).not.toHaveBeenCalled()
+    expect(drags.accepts(press("pointerdown", { pointerId: 2 }))).toBe(true)
+  })
+
   test("a press startOnMove lets go of, like a scroll, leaves the way clear for the next", () => {
     const { drags, el } = session()
     const onEnd = vi.fn()
