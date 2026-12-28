@@ -258,6 +258,8 @@ function lostPointer(view: Window & typeof globalThis, last: PointerEvent) {
 // The presses a drag follows, so a gesture around one, like a sheet's swipe, leaves it alone.
 const followed = new WeakSet<Event>()
 const isDragPress = (event: Event) => followed.has(event)
+// A press a component will follow once it moves, so a sheet around it yields now.
+const claimPress = (event: Event) => followed.add(event)
 
 // A mouse is always primary, and a synthetic event without a type says nothing.
 const isSecondary = (event: PointerEvent) =>
@@ -504,6 +506,7 @@ function repeatWhileHeld(
 
 export {
   bindDrag,
+  claimPress,
   createDragSession,
   dragThreshold,
   isDrag,
