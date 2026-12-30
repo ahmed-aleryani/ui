@@ -76,6 +76,33 @@ describe("steps", () => {
     expect(snapToStep(98765432101.23, cents)).toBe(98765432101.23)
     expect(stepValue(98765432101.23, 1, cents)).toBe(98765432101.24)
   })
+
+  test("steps through decimals on a grid that starts off zero", () => {
+    const range = { min: 36, max: 40, step: 0.1 }
+    const stepsFrom = (value: number, direction: 1 | -1, count: number) => {
+      for (let index = 0; index < count; index++) {
+        value = stepBy(value, { direction, size: "step" }, range)
+      }
+      return value
+    }
+    expect(stepsFrom(36, 1, 4)).toBe(36.4)
+    expect(stepsFrom(36, 1, 40)).toBe(40)
+    expect(stepsFrom(37, -1, 4)).toBe(36.6)
+    expect(stepsFrom(37, -1, 10)).toBe(36)
+  })
+
+  test("reaches a decimal max on a grid that starts off zero", () => {
+    const range = { min: 88, max: 90.6, step: 0.1 }
+    expect(maxOnGrid(range)).toBe(90.6)
+    expect(stepBy(88, { bound: "max" }, range)).toBe(90.6)
+    expect(snapToStep(90.6, range)).toBe(90.6)
+  })
+
+  test("keeps the top of the grid within a large max", () => {
+    const range = { min: 77496, max: 2017983360.7879956, step: 0.001 }
+    expect(maxOnGrid(range)).toBe(2017983360.787)
+    expect(snapToStep(range.max, range)).toBe(2017983360.787)
+  })
 })
 
 describe("formatting", () => {
@@ -132,6 +159,48 @@ describe("parsing", () => {
     expect(isPartialNumber("1.5,", "en-US")).toBe(false)
     expect(isPartialNumber("1,234.5", "en-US")).toBe(true)
     expect(parseNumber("1 234,5", "fr-FR")).toBe(1234.5)
+  })
+
+  test("reads a group separator only where the locale writes one", () => {
+    expect(parseNumber("1,234", "en")).toBe(1234)
+    expect(parseNumber("1234", "en")).toBe(1234)
+    expect(parseNumber("1,000.5", "en")).toBe(1000.5)
+    expect(parseNumber("12,345,678", "en")).toBe(12345678)
+    expect(parseNumber("1.234,5", "de")).toBe(1234.5)
+    expect(parseNumber("12,5", "en")).toBe(null)
+    expect(parseNumber("1,00", "en")).toBe(null)
+    expect(parseNumber("1,2,3", "en")).toBe(null)
+    expect(parseNumber("1,0000", "en")).toBe(null)
+    expect(parseNumber("12.5", "de")).toBe(null)
+    expect(parseNumber("12 5", "fr")).toBe(null)
+    expect(parseNumber("1 234 567", "fr")).toBe(1234567)
+  })
+
+  test("reads the locale's group sizes", () => {
+    expect(parseNumber("1,00,000", "en-IN")).toBe(100000)
+    expect(parseNumber("100,000", "en-IN")).toBe(null)
+    const percent = { style: "percent" } as const
+    expect(parseNumber(formatNumber(1234, "bn", percent), "bn", percent)).toBe(
+      1234
+    )
+  })
+
+  test("counts digits written outside the basic plane as one each", () => {
+    for (const locale of ["ff-Adlm", "ccp"]) {
+      expect(parseNumber(formatNumber(1234.5, locale), locale)).toBe(1234.5)
+    }
+  })
+
+  test("reads a group separator the locale only writes in longer numbers", () => {
+    expect(parseNumber("1.000", "es")).toBe(1000)
+    expect(parseNumber("1.000", "de")).toBe(1000)
+  })
+
+  test("accepts a short last group while typing, until it can't grow", () => {
+    expect(isPartialNumber("12,5", "en")).toBe(true)
+    expect(isPartialNumber("1,00", "en")).toBe(true)
+    expect(isPartialNumber("1,2,3", "en")).toBe(false)
+    expect(isPartialNumber("1,2.5", "en")).toBe(false)
   })
 
   test("reads the locale's separators", () => {

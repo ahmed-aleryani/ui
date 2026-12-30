@@ -2921,6 +2921,91 @@ describe("agent rows", () => {
     expect(pressed).toEqual(["Notes (2)", "Refund 1042"])
   })
 
+  test("a press with nothing but text from a button's row is refused, and names the button's ref", async () => {
+    const agent = createAgent()
+    const row = document.createElement("li")
+    const link = row.appendChild(document.createElement("a"))
+    link.href = "#guide"
+    link.textContent = "Example guide"
+    const el = row.appendChild(document.createElement("button"))
+    el.textContent = "Archive"
+    let archived = 0
+    el.addEventListener("click", () => archived++)
+    const instance = button({ id: "archive" })
+    document.body.append(row)
+    cleanups.push(
+      bind(instance.part("root"), el),
+      () => instance.destroy(),
+      () => row.remove()
+    )
+    const [found] = agent
+      .snapshot()
+      .filter((component) => component.label === "Archive")
+    const refused = await agent.act({
+      steps: [{ ref: "Example guide", action: "press" }],
+    })
+    expect(refused.error?.message).toBe(
+      `"Example guide" is text on the row of ${found!.ref} Archive (Example guide), not its name. To press it, use its ref, ${found!.ref}.`
+    )
+    expect(archived).toBe(0)
+    expect(
+      await agent.act({
+        steps: [{ ref: "Example guide", action: "press", args: ["Archive"] }],
+      })
+    ).toMatchObject({ ok: true })
+    expect(
+      await agent.act({ steps: [{ ref: found!.ref, action: "press" }] })
+    ).toMatchObject({ ok: true })
+    expect(archived).toBe(2)
+  })
+
+  test("a press by row text behind a closed tab opens it, and is refused with the button's ref", async () => {
+    const agent = createAgent()
+    const views = tabs({ id: "views", defaultValue: "files" })
+    const root = document.body.appendChild(document.createElement("div"))
+    const list = root.appendChild(document.createElement("div"))
+    cleanups.push(
+      bind(views.part("root"), root),
+      bind(views.part("list"), list),
+      () => views.destroy(),
+      () => root.remove()
+    )
+    const panels = ["files", "guides"].map((value) => {
+      const tab = list.appendChild(document.createElement("button"))
+      tab.textContent = value
+      const panel = root.appendChild(document.createElement("div"))
+      panel.hidden = value !== "files"
+      cleanups.push(
+        bind(views.part("tab", { value }), tab),
+        bind(views.part("panel", { value }), panel)
+      )
+      return { value, panel }
+    })
+    cleanups.push(
+      views.subscribe(() => {
+        for (const { value, panel } of panels) {
+          panel.hidden = views.get().value !== value
+        }
+      })
+    )
+    const row = panels[1]!.panel.appendChild(document.createElement("li"))
+    row.appendChild(document.createElement("a")).textContent = "Example guide"
+    const el = row.appendChild(document.createElement("button"))
+    el.textContent = "Archive"
+    let archived = 0
+    el.addEventListener("click", () => archived++)
+    const instance = button({ id: "archive" })
+    cleanups.push(bind(instance.part("root"), el), () => instance.destroy())
+    const refused = await agent.act({
+      steps: [{ ref: "Example guide", action: "press" }],
+    })
+    expect(refused.error?.message).toMatch(
+      /^"Example guide" is text on the row of (c\d+) Archive \(Example guide\), not its name\. To press it, use its ref, \1\./
+    )
+    expect(views.get().value).toBe("guides")
+    expect(archived).toBe(0)
+  })
+
   test("a row holding many components reads only as much of its text as it keeps", () => {
     const agent = createAgent()
     const row = document.createElement("li")
@@ -3351,6 +3436,24 @@ describe("agent act", () => {
     })
     expect(outcome.ok, outcome.error?.message).toBe(true)
     expect(clicked).toHaveBeenCalledTimes(1)
+  })
+
+  test("setOpen by label on a Button with a tooltip opens the tooltip", async () => {
+    const agent = createAgent()
+    const el = document.body.appendChild(document.createElement("button"))
+    el.setAttribute("aria-label", "Sync status")
+    const own = button({ id: "sync" })
+    const hint = tooltip({ id: "sync-hint" })
+    cleanups.push(
+      bind(own.part("root"), el),
+      bind(hint.part("trigger"), el),
+      () => [own, hint].forEach((instance) => instance.destroy())
+    )
+    const outcome = await agent.act({
+      steps: [{ ref: "Sync status", action: "setOpen", args: [true] }],
+    })
+    expect(outcome.ok, outcome.error?.message).toBe(true)
+    expect(hint.get().open).toBe(true)
   })
 
   test("the snapshot leaves out a closed tooltip whose trigger is a listed Button", () => {
@@ -5523,7 +5626,7 @@ describe("agent act behind a closed tab or section", () => {
 
   // An orders list as an adapter renders it: a page's rows mount while it's the
   // current page, and the fields under More options while that is open.
-  async function mountOrders() {
+  async function mountOrders(pageCount = 3) {
     const { collapsible } =
       await import("../src/components/collapsible/collapsible")
     const saved: Record<string, boolean> = {}
@@ -5546,10 +5649,12 @@ describe("agent act behind a closed tab or section", () => {
     }
     const rows = root.appendChild(document.createElement("div"))
     let leave = addSwitch(rows, "order-1", "Order 1")
+    const visits: number[] = []
     const pages = pagination({
       id: "pages",
-      pageCount: 3,
+      pageCount,
       onPageChange: (page) => {
+        visits.push(page)
         leave()
         leave = addSwitch(rows, `order-${page}`, `Order ${page}`)
       },
@@ -5579,7 +5684,7 @@ describe("agent act behind a closed tab or section", () => {
       () => pages.destroy(),
       () => more.destroy()
     )
-    return { pages, more, saved, root }
+    return { pages, more, saved, root, visits }
   }
 
   test("a section and a collapsible inside data-agent-confirm aren't opened to look, and a step on one needs a person", async () => {
@@ -5706,6 +5811,37 @@ describe("agent act behind a closed tab or section", () => {
     expect(outcome.error?.message).toMatch(
       /^No component "Order 9" on the page\. Its labels: Order 1, Pages, More options\. Behind what is closed: More options: Gift wrap\. page 2: Order 2\. page 3: Order 3\.$/
     )
+    expect(pages.get().page).toBe(1)
+    expect(more.get().open).toBe(false)
+  })
+
+  test("a wrong item reads two other pages of a long pagination and counts the rest", async () => {
+    const agent = createAgent()
+    const { pages, root, visits } = await mountOrders(20)
+    const site = select({
+      id: "site",
+      items: [{ value: "main", label: "Main site" }],
+    })
+    const trigger = root.appendChild(document.createElement("button"))
+    trigger.setAttribute("aria-label", "Site")
+    cleanups.push(bind(site.part("trigger"), trigger), () => site.destroy())
+    const outcome = await agent.act({
+      steps: [{ ref: "Site", action: "setValue", args: ["Annex"] }],
+    })
+    expect(outcome.error?.message).toMatch(
+      /^No item "Annex" in Site \(c\d+\)\. Its items: Main site\. Behind what is closed: More options: Gift wrap\. page 2: Order 2\. page 3: Order 3\. 17 more pages hold more of the same\.$/
+    )
+    expect(visits).toEqual([2, 1, 3, 1])
+    expect(pages.get().page).toBe(1)
+  })
+
+  test("a wrong guess looks through nothing under an open modal", async () => {
+    const agent = createAgent()
+    const { pages, more, root, visits } = await mountOrders()
+    root.setAttribute("inert", "")
+    const outcome = await agent.act({ steps: [check("Order 9")] })
+    expect(outcome.error?.message).not.toContain("Behind what is closed")
+    expect(visits).toEqual([])
     expect(pages.get().page).toBe(1)
     expect(more.get().open).toBe(false)
   })

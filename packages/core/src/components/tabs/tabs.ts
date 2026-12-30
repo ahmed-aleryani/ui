@@ -295,6 +295,8 @@ function tabsApiBody(
   // The tab an agent's change asked for last. Nobody typed there before it
   // came, so the agent leaving it keeps nothing.
   let agentOn: string | null = null
+  // The link tab an agent's change is following.
+  let following: string | undefined
   // Run after tabs come or go, which can move the selected tab without resizing it.
   const tabsChanged = new Set<() => void>()
 
@@ -552,6 +554,10 @@ function tabsApiBody(
     const { value: from, kept } = store.get()
     const leaves = from !== null && from !== value
     const agent = byAgent()
+    // The link's own press, while an agent's change that went through follows it.
+    if (following === value) {
+      return true
+    }
     const was = agentOn
     // Kept before the change, so the panel is never absent in between.
     const keeps = leaves && agent && from !== was && !kept.includes(from)
@@ -568,6 +574,21 @@ function tabsApiBody(
     }
     if (leaves && !agent) {
       release(from)
+    }
+    // An agent follows a link tab as its arrow key does, so a router sees the
+    // navigation, once the change went through: a refused one clicks nothing.
+    // Nor does a link out of the arrows' reach, like an inert or hidden one.
+    const link =
+      agent && value !== null && from !== value
+        ? tabs().find((tab) => tab.key === value)?.el
+        : undefined
+    if (value !== null && link?.matches("a[href]") && rendered(link)) {
+      following = value
+      try {
+        link.click()
+      } finally {
+        following = undefined
+      }
     }
     return true
   }

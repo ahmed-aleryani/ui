@@ -24,6 +24,7 @@ import {
   type PopupState,
 } from "../../foundation/popups/create-popup"
 import { tooltipPreset } from "../../foundation/popups/popup-hover-presets"
+import { styleReset } from "../../foundation/popups/popup-features"
 import {
   bindTrigger,
   popupContent,
@@ -519,7 +520,7 @@ const tooltipPrimitive = /* @__PURE__ */ definePrimitive({
             "aria-labelledby": label ? `${id}-content` : undefined,
             "aria-describedby": !label && active ? `${id}-content` : undefined,
             "aria-keyshortcuts": state.shortcut
-              ? ariaKeyshortcuts(state.shortcut, state.apple)
+              ? ariaKeyshortcuts(state.shortcut, state.apple) || undefined
               : undefined,
           }
         },
@@ -537,6 +538,7 @@ const tooltipPrimitive = /* @__PURE__ */ definePrimitive({
           if (dev) {
             checkName(el, "The trigger", { component: "tooltip", id })
           }
+          styleReset.prepareClient("tooltip", "content")
           const unbind = bindTrigger(store, key)
           // Focus that wakes it opens it only from the keyboard, which this tells from the start.
           trackInput(el)

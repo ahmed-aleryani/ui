@@ -65,6 +65,7 @@ type State = {
   name: string | undefined
   form: string | undefined
   controlId: string | null
+  focused: boolean
   scrubbing: boolean
   // The device's keyboard, known once bound. The server renders "other".
   platform: "ios" | "android" | "other"
@@ -122,10 +123,22 @@ const readFormat = (state: Pick<State, "format" | "step" | "smallStep">) =>
       : state.step
   )
 
+// Focused text has no group separators, so typing or deleting a digit doesn't
+// leave one where the locale wouldn't write it, which parsing refuses.
 const display = (
   value: number | null,
-  state: Pick<State, "locale" | "pageLocale" | "format" | "step" | "smallStep">
-) => formatNumber(value, localeOf(state), readFormat(state))
+  state: Pick<
+    State,
+    "locale" | "pageLocale" | "format" | "step" | "smallStep" | "focused"
+  >
+) =>
+  formatNumber(
+    value,
+    localeOf(state),
+    state.focused
+      ? { ...readFormat(state), useGrouping: false }
+      : readFormat(state)
+  )
 
 const isLocked = (state: State) => isDisabled(state) || state.readOnly
 
@@ -198,17 +211,20 @@ function numberInputApiBody(
     return formInternals(root) ? root : element("hidden-input")
   }
 
+  const latestState = () => ({ ...store.get(), value: change.latest("value") })
+
   // The value typed so far, or the value when nothing is typed.
   const current = () => {
+    if (!edited) {
+      return change.latest("value")
+    }
     const state = store.get()
     if (state.text.trim() === "") {
       return null
     }
-    if (!edited) {
-      return state.value
-    }
     return (
-      parseNumber(state.text, localeOf(state), readFormat(state)) ?? state.value
+      parseNumber(state.text, localeOf(state), readFormat(state)) ??
+      change.latest("value")
     )
   }
 
@@ -269,7 +285,7 @@ function numberInputApiBody(
     reason: NumberInputValueChangeReason,
     event?: Event
   ) {
-    const state = store.get()
+    const state = latestState()
     if (
       !canStep(state, steps, size === "small" ? state.smallStep : state.step)
     ) {
@@ -383,7 +399,7 @@ function numberInputApiBody(
         edited = false
         // A controlled value arrives after this event, so its commit reports
         // the value just asked for.
-        let asked = state.value
+        let asked = change.latest("value")
         const isEmpty = state.text.trim() === ""
         const parsed = isEmpty
           ? null
@@ -401,6 +417,24 @@ function numberInputApiBody(
         }
         showValue()
         commit(event, options().value === undefined ? undefined : asked)
+      },
+      focusin(el: HTMLInputElement) {
+        // After focus settles, since a selection made as focus lands, like
+        // select() before focus(), is dropped by any change to the text.
+        queueMicrotask(() => {
+          if (store.get().focused || !el.matches(":focus")) {
+            return
+          }
+          if (!edited && el.value === store.get().text) {
+            const state = { ...store.get(), focused: true }
+            removeGroups(el, display(state.value, state))
+          }
+          store.set({ focused: true })
+        })
+      },
+      focusout(event: FocusEvent) {
+        api.internal.commitText(event)
+        store.set({ focused: false })
       },
       keydown(event: KeyboardEvent) {
         const state = store.get()
@@ -464,7 +498,7 @@ function numberInputApiBody(
           disabled: () => disabled() || el.hasAttribute("disabled"),
           onPress: (press) => {
             const event = press.event as PointerEvent
-            if (!drags.accepts(event) || !canStep(store.get(), direction)) {
+            if (!drags.accepts(event) || !canStep(latestState(), direction)) {
               return false
             }
             // Keeps focus where it is, so a phone's keyboard stays as it was.
@@ -479,7 +513,7 @@ function numberInputApiBody(
               event.shiftKey ? "large" : "step",
               reason,
               event
-            ) && canStep(store.get(), direction),
+            ) && canStep(latestState(), direction),
           onEnd: ({ event }) => commitPress(event),
         })
       },
@@ -607,7 +641,13 @@ function numberInputApiBody(
   // user is typing. Formats compare by content, so a new object each render
   // changes nothing.
   const formatKey = (state: State) =>
-    JSON.stringify([state.format, localeOf(state), state.step, state.smallStep])
+    JSON.stringify([
+      state.format,
+      localeOf(state),
+      state.step,
+      state.smallStep,
+      state.focused,
+    ])
   // A value from options shows in the same pass, unless the text typed so far already reads as it.
   deriveFromOptions(context, ["text"], (synced, state) => {
     if (!("value" in synced) || sameValue(synced.value, state.value)) {
@@ -633,7 +673,8 @@ function numberInputApiBody(
       state.format !== shownState.format ||
       localeOf(state) !== localeOf(shownState) ||
       state.step !== shownState.step ||
-      state.smallStep !== shownState.smallStep
+      state.smallStep !== shownState.smallStep ||
+      state.focused !== shownState.focused
     shownState = state
     const format = settingsChanged ? formatKey(state) : shownFormat
     if (format !== shownFormat) {
@@ -662,6 +703,25 @@ function numberInputApiBody(
 const numberInputApi: (
   ...args: Parameters<typeof numberInputApiBody>
 ) => NumberInputApi = numberInputApiBody
+
+// In place, so the selection and caret stay on the same digits.
+function removeGroups(input: HTMLInputElement, ungrouped: string) {
+  const grouped = input.value
+  const kept: number[] = []
+  for (let index = 0; index < grouped.length; index++) {
+    if (grouped[index] === ungrouped[kept.length]) {
+      kept.push(index)
+    }
+  }
+  if (kept.length !== ungrouped.length) {
+    return
+  }
+  for (let index = grouped.length - 1; index >= 0; index--) {
+    if (!kept.includes(index)) {
+      input.setRangeText("", index, index + 1, "preserve")
+    }
+  }
+}
 
 function wrap(position: number, size: number) {
   return ((position % size) + size) % size

@@ -469,6 +469,47 @@ test.describe("select on an iPhone", () => {
   })
 })
 
+test.describe("popover on an iPhone", () => {
+  test.beforeEach(({ framework }) => {
+    test.skip(
+      !hasFixture("popover", framework),
+      `No popover fixture for ${framework}.`
+    )
+    test.skip(
+      test.info().project.use.browserName !== "chromium",
+      "Real touch input goes through Chromium's DevTools protocol."
+    )
+  })
+
+  test("a native checkbox or radio in the sheet takes the first tap", async ({
+    browser,
+    baseURL,
+    framework,
+  }) => {
+    const { context, page } = await iPhone(browser, baseURL)
+    await page.goto(
+      `/?fixture=popover&framework=${framework}&presentation=sheet`
+    )
+    await page.locator("body[data-mounted]").waitFor({ state: "attached" })
+    await page.getByRole("button", { name: "Profile" }).tap()
+    const sheet = page.getByRole("dialog", { name: "Edit profile" })
+    await waitForStill(sheet)
+    await sheet.evaluate((el) =>
+      el.insertAdjacentHTML(
+        "beforeend",
+        '<input type="checkbox" aria-label="Public"><input type="radio" aria-label="Daily">'
+      )
+    )
+    await waitForStill(sheet)
+    for (const role of ["checkbox", "radio"] as const) {
+      const input = sheet.getByRole(role)
+      await input.tap()
+      await expect(input).toBeChecked()
+    }
+    await context.close()
+  })
+})
+
 // Open from the start, `"auto"` renders the default on the server and in the
 // first render, so hydration matches, and decides once the client has bound it.
 test.describe("open from the start with presentation auto", () => {
@@ -998,6 +1039,46 @@ test.describe("web.css", () => {
   const webCss = fileURLToPath(
     new URL("../../packages/core/src/web.css", import.meta.url)
   )
+
+  test("a popup inside a styled table header keeps its own text styles", async ({
+    page,
+    framework,
+  }) => {
+    test.skip(framework !== "web", "Plain markup, the same in every framework.")
+    await page.setContent(`
+      <style>
+        th {
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-align: right;
+          text-transform: uppercase;
+          white-space: nowrap;
+        }
+      </style>
+      <table><tr><th>
+        Status
+        <div data-slot="popover-content" id="popover">
+          <p>This explanation is long enough that it should wrap inside the popover.</p>
+        </div>
+        <div data-slot="menu-content" id="menu">
+          <div data-slot="menu-item">Sort ascending</div>
+        </div>
+      </th></tr></table>
+    `)
+    await page.addStyleTag({ path: webCss })
+    for (const selector of ["#popover p", "#menu [data-slot=menu-item]"]) {
+      const text = page.locator(selector)
+      await expect(text).toHaveCSS("font-weight", "400")
+      await expect(text).toHaveCSS("letter-spacing", "normal")
+      await expect(text).toHaveCSS("text-align", "start")
+      await expect(text).toHaveCSS("text-transform", "none")
+      await expect(text).toHaveCSS("white-space", "normal")
+    }
+    const popover = page.locator("#popover")
+    expect(
+      await popover.evaluate((el) => el.scrollWidth <= el.clientWidth)
+    ).toBe(true)
+  })
 
   test("a sheet's background reaches past its bottom edge, so a drag past its largest snap point shows no gap", async ({
     page,

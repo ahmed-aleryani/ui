@@ -26,6 +26,8 @@ import "@ui-sdk/web/popover"
 
 Triggers and Close parts wrap your own `<button>`. These wrappers use `display: contents`, so the button participates in layout directly. Put the `<button>` straight inside, not in a `<ui-button>`: the trigger already gives it everything a button needs.
 
+Some roots, like `<ui-select>`, `<ui-popover>`, `<ui-dialog>`, `<ui-drawer>` and `<ui-tooltip>`, use `display: contents` too, so they have no box. Put layout styles like `grid-area` or `margin` on the `<button>` inside the trigger.
+
 Parts find their root by looking up the DOM. You can put your own layout elements between them. An external part can name its root with `for="id"`; [Controllers](./controllers) shows an example.
 
 ## Choose the Element
@@ -51,7 +53,7 @@ The link receives the part's role, attributes, and keyboard behavior. Triggers a
 
 Use a label or title part, such as `<ui-field-label>` or `<ui-dialog-title>`. For an icon button, put `aria-label` on the native button inside its wrapper.
 
-Parts write the attributes they manage, including roles, IDs, and ARIA state. Other attributes and your own listeners remain. So does a name or typing hint you write on the element: `aria-label`, `aria-labelledby`, `aria-description`, `title`, `autocomplete`, `autocapitalize`, `autocorrect`, `inputmode` and `spellcheck`. Keep those managed attributes intact when changing the markup.
+Parts write the attributes they manage, including roles, IDs, and ARIA state. Other attributes and your own listeners remain. So does a name or typing hint you write on the element: `aria-label`, `aria-labelledby`, `aria-description`, `title`, `autocomplete`, `autocapitalize`, `autocorrect`, `inputmode` and `spellcheck`. So does a `tabindex`, except on an item of a roving group, like a tab or a toolbar button, where the group moves it. Keep those managed attributes intact when changing the markup.
 
 ## Respond to State
 

@@ -12,6 +12,7 @@ export {
   deriveOpen,
   disabledTriggerAttrs,
   focusableSelector,
+  freezesSoon,
   type Modal,
   modalTriple,
   openerOf,
@@ -32,6 +33,7 @@ export { createOpenSteps, createSteppedPopup, unopened } from "./popup-steps"
 export {
   inPopupElement,
   ownsEvent,
+  registerPopupContent,
   registerPopupElement,
 } from "./popup-elements"
 export {

@@ -13,7 +13,7 @@ import {
 import { documentOrder, inDocumentOrder } from "../../foundation/kernel/order"
 import { partState } from "../../foundation/kernel/part"
 import type { PrimitiveInstance } from "../../foundation/kernel/primitive-types"
-import { withoutFocus } from "../../foundation/popups/popup"
+import { freezesSoon, withoutFocus } from "../../foundation/popups/popup"
 import { foldText } from "../../foundation/text/match"
 import {
   confirmOf,
@@ -327,9 +327,9 @@ function numbered(entry: Entry, instance: PrimitiveInstance) {
   )
 }
 
-// The values of the items a person can't choose, like a disabled option, from the list's data
-// and its elements. A hidden item counts too, since its value can still be set, and so does
-// any part with an item's key, like a disabled trigger.
+// The values of the items a person can't choose, like a disabled option or an inert tab, from
+// the list's data and its elements. A hidden item counts too, since its value can still be
+// set, and so does any part with an item's key, like a disabled trigger.
 function disabledItems(entry: Entry, instance: PrimitiveInstance) {
   const disabled = new Set<string>()
   dataOf(entry, instance, disabled)
@@ -340,7 +340,8 @@ function disabledItems(entry: Entry, instance: PrimitiveInstance) {
       items.has(part.key) &&
       ((part.props as { disabled?: unknown } | undefined)?.disabled === true ||
         part.el.matches(":disabled") ||
-        part.el.getAttribute("aria-disabled") === "true")
+        part.el.getAttribute("aria-disabled") === "true" ||
+        (part.slot === "tab" && !!part.el.closest("[inert]")))
     ) {
       disabled.add(
         keyFor(instance)(
@@ -585,11 +586,18 @@ const isInertBox = (el: Element) => !!el.closest("[inert]")
 const onPage = (el: Element) =>
   boxesOf(el).some((box) => !isInertBox(box)) && !isOffLimits([el])
 
-// Inert content takes nothing from a person, like the page behind a modal
-// dialog or a carousel's slide out of view, so it takes nothing from an agent.
+// Inert content takes nothing from a person, like the page behind a modal dialog.
+// Parts with a box of their own say, and not one that only shows the value, nor a
+// child that isn't a part, like a label beside inert controls. Else children say.
 function isInert(parts: Bound[]) {
-  const boxes = parts.flatMap((part) => boxesOf(part.el))
-  return boxes.length > 0 && boxes.every(isInertBox)
+  const boxes = parts.map((part) => boxesOf(part.el))
+  const own = boxes.flatMap((box, at) =>
+    box[0] === parts[at].el && !box[0].matches('output, [role="status"]')
+      ? box
+      : []
+  )
+  const shown = own.length > 0 ? own : boxes.flat()
+  return shown.length > 0 && shown.every(isInertBox)
 }
 
 // A toast's action and close, which are on the page whenever the toast is,
@@ -1289,6 +1297,25 @@ function createAgent(
     return section ? `${described(entry)} (in ${section})` : described(entry)
   }
 
+  // A modal is open in its state a render before it's drawn, and makes the page
+  // behind it inert a paint after that. Until both, what it covers is in reach.
+  // A hidden page doesn't paint, so it isn't waited for there.
+  const opening = (drawnOnly = false) =>
+    [...entries.values()].find((entry) => {
+      const instance = entry.instance.deref()
+      const state = instance?.get() as { open?: unknown; modal?: unknown }
+      if (state?.open !== true || state.modal !== true) {
+        return false
+      }
+      const contents = bound(instance!)
+        .filter((part) => part.slot === "content")
+        .map((part) => part.el)
+      return (
+        !contents.some((el) => el.isConnected && !el.hidden) ||
+        (!drawnOnly && !document.hidden && contents.some(freezesSoon))
+      )
+    })
+
   const above = () =>
     live()
       .filter(
@@ -1348,9 +1375,13 @@ function createAgent(
       // what is in reach when anything is, like Delete in a confirm dialog.
       const reached = matched.filter(({ parts }) => !isInert(parts))
       const fits = reached.length ? reached : matched
-      // A tooltip, open or closed, doesn't make its trigger's label ambiguous.
+      // A tooltip, open or closed, doesn't make its trigger's label ambiguous,
+      // unless it's the only one there that takes the action, like setOpen.
       const kept = fits.filter((found) => !tooltipOnTrigger(found, fits))
-      const near = kept.length ? kept : fits
+      const takes = (list: typeof fits) =>
+        !action ||
+        list.some(({ entry, instance }) => can(entry, instance, action))
+      const near = kept.length && (takes(kept) || !takes(fits)) ? kept : fits
       if (near.length === 1) {
         return near[0]
       }
@@ -1924,6 +1955,7 @@ function createAgent(
       if (
         !entry.agent?.reveals ||
         known?.has(entry.ref) ||
+        isInert(parts) ||
         isComponentDisabled(
           instance.get() as Record<string, unknown>,
           parts,
@@ -2105,14 +2137,23 @@ function createAgent(
   async function behind(
     look: () => boolean,
     known?: Set<string>,
-    left = { tries: reach },
+    left = { tries: reach, pages: Infinity },
     trail: string[] = []
   ) {
     const ways: Place[][] = []
     const before = new Set(live().map(({ entry }) => entry.ref))
     const closed = places(known)
+    const paging = new Map<string, number>()
     for (const swaps of [false, true]) {
       for (const place of closed.filter((place) => place.swaps === swaps)) {
+        if (place.paged) {
+          const read = paging.get(place.ref) ?? 0
+          if (read >= left.pages) {
+            unread++
+            continue
+          }
+          paging.set(place.ref, read + 1)
+        }
         if (left.tries-- <= 0 || callerSignal?.aborted) {
           partial = true
           break
@@ -2192,6 +2233,7 @@ function createAgent(
   >()
   let surveyed = false
   let partial = false
+  let unread = 0
   // The component the step running now is on, and whether it's private.
   let stepped: { entry: Entry; secret: boolean } | undefined
   // Text that is one item's value and another item's label takes the value,
@@ -2205,8 +2247,11 @@ function createAgent(
   // steps after it guessed too, and this is what they can name instead.
   async function outline() {
     if (!surveyed) {
-      // A look nobody answers leaves the outline at what it had read.
-      await behind(() => false).catch(() => {})
+      // A look nobody answers leaves the outline at what it had read. It lists
+      // two pages of a list, so it reads no more of them, like from a server.
+      await behind(() => false, undefined, { tries: reach, pages: 2 }).catch(
+        () => {}
+      )
     }
     // A list's later pages hold more of what its first ones show.
     const pages = [...held.keys()].filter((place) => paged.has(place))
@@ -2216,7 +2261,7 @@ function createAgent(
         ([place, labels]) =>
           `${place}: ${labels.slice(0, 8).join(", ")}${labels.length > 8 ? ` and ${labels.length - 8} more` : ""}`
       )
-    const more = pages.length - 2
+    const more = pages.length + unread - 2
     return lines.length
       ? ` Behind what is closed: ${lines.join(". ")}.${more > 0 ? ` ${more} more pages hold more of the same.` : ""}`
       : ""
@@ -2472,6 +2517,21 @@ function createAgent(
       action,
       action === "press" && typeof args[0] === "string" ? args[0] : undefined
     )
+    // A press with nothing but text from a component's row may name something
+    // beside it, like a link, so it presses nothing.
+    const words = wordsOf(ref.split(">").at(-1)!)
+    if (
+      action === "press" &&
+      !args.length &&
+      ref !== entry.ref &&
+      words.trim() &&
+      wordsOf(entry.row ?? "").includes(words) &&
+      !wordsOf(entry.label ?? "").includes(words)
+    ) {
+      throw new Error(
+        `"${ref}" is text on the row of ${described(entry)}, not its name. To press it, use its ref, ${entry.ref}.`
+      )
+    }
     found?.()
     // A check changes nothing: the component's value, that value's label or
     // its row text is what the step says, or the steps after it don't run.
@@ -2670,6 +2730,9 @@ function createAgent(
       }
       // Command's `run` takes one of its commands. Another component's own `run` takes what it says.
       const runsCommand = action === "run" && entry.component === "command"
+      // A trigger menu's `choose` takes one suggestion, which is read like a command.
+      const choosesSuggestion =
+        action === "choose" && entry.component === "trigger-menu"
       // A run with no command runs the highlighted one, so it's named here, where its marks are read
       // and the approved one is the one that runs.
       if (runsCommand && args[0] == null) {
@@ -2687,6 +2750,11 @@ function createAgent(
       if (runsCommand && typeof args[0] !== "string") {
         throw new Error(
           `Name one command to run in ${entry.label ?? entry.component} (${entry.ref}), by its value or label.`
+        )
+      }
+      if (choosesSuggestion && typeof args[0] !== "string") {
+        throw new Error(
+          `Name one suggestion to choose in ${entry.label ?? entry.component} (${entry.ref}), by its value.`
         )
       }
       // A combobox with `allowCustomValue` takes text that isn't an item.
@@ -3074,7 +3142,8 @@ function createAgent(
         (["setValue", "setChecked", "select", "open", "toggle"].includes(
           action
         ) ||
-          runsCommand)
+          runsCommand ||
+          choosesSuggestion)
       ) {
         const value = (instance.get() as Record<string, unknown>)[
           action === "setChecked" ? "checked" : "value"
@@ -3195,20 +3264,24 @@ function createAgent(
         }
         refuseBlocked()
         // A command the query or page hides has no element, so none of its marks.
-        const hidden = runsCommand
-          ? chosen.find(
-              (item) =>
-                !elementOf?.(item) &&
-                !bound(instance).some((part) => part.key === item)
-            )
-          : undefined
+        const hidden =
+          runsCommand || choosesSuggestion
+            ? chosen.find(
+                (item) =>
+                  !elementOf?.(item) &&
+                  !bound(instance).some(
+                    (part) =>
+                      part.key === item && (runsCommand || isShown(part.el))
+                  )
+              )
+            : undefined
         if (hidden !== undefined) {
           const label =
             (dataOf(entry, instance) ?? []).find(
               (item) => item.value === hidden
             )?.label || hidden
           throw new Error(
-            `"${label}" isn't shown in ${entry.label ?? entry.component} (${entry.ref}) now. Set the query or page that shows it, then run it.`
+            `"${label}" isn't shown in ${entry.label ?? entry.component} (${entry.ref}) now. ${choosesSuggestion ? "Set the query that shows it, then choose it." : "Set the query or page that shows it, then run it."}`
           )
         }
       }
@@ -3227,14 +3300,50 @@ function createAgent(
         .flat()
         .filter((value) => value !== undefined && value !== null)
     }
+    // A press on another component's part also asks what it changes there,
+    // like the step a stepper's Next enters and the one it leaves.
+    const pressTargets = (button: Element) => [
+      button,
+      ...[...entries.values()].flatMap((other) => {
+        const owner = other.instance.deref()
+        const presses = other.agent?.presses
+        if (!owner || !presses) {
+          return []
+        }
+        const inside = bound(owner)
+        const part = inside
+          .filter((each) => each.el.contains(button))
+          .reduce<Bound | undefined>(
+            (inner, each) =>
+              !inner || inner.el.contains(each.el) ? each : inner,
+            undefined
+          )
+        if (!part) {
+          return []
+        }
+        const keys = new Set(
+          [presses(owner.api, part)]
+            .flat()
+            .filter((key) => key != null)
+            .map(String)
+        )
+        return inside.filter((each) => keys.has(each.key)).map(({ el }) => el)
+      }),
+    ]
     // A press asks the button it clicks, and any other step the component's
     // own elements and the item it names, so a marked change has no unmarked
     // way around it, like choosing a marked menu item by its value.
     const targets = () =>
-      press ? [press.button, ...targetsOf()] : targetsOf(changed())
+      press
+        ? [...pressTargets(press.button), ...targetsOf()]
+        : targetsOf(changed())
     const askToRun = () =>
       press
-        ? ask(args, [press.button], `press "${textOrName(press.button)}"`)
+        ? ask(
+            args,
+            pressTargets(press.button),
+            `press "${textOrName(press.button)}"`
+          )
         : ask(args, targets(), "make this change")
     try {
       // What `allow` saw can change while it decides, like a mark the page adds, which asks again.
@@ -3686,8 +3795,27 @@ function createAgent(
       warnings.length = 0
       surveyed = false
       partial = false
+      unread = 0
       stepped = undefined
       try {
+        for (
+          let waited = 0;
+          opening() && waited < 5000 && !callerSignal?.aborted;
+          waited += 50
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        if (callerSignal?.aborted) {
+          throw new Error(`${step.action} on ${step.ref} was cancelled.`)
+        }
+        const drawing = opening(true)
+        if (drawing) {
+          // One the agent can't see, like one inside `data-agent-hidden`, isn't named.
+          const seen = live().some(({ entry }) => entry === drawing)
+          throw new Error(
+            `${seen ? `${drawing.label ?? drawing.component} (${drawing.ref}) is open and` : "What is open is"} not on the page yet, so ${step.action} on ${step.ref} didn't run. Send it again once it shows.`
+          )
+        }
         const prior = capture()
         let found: ReturnType<typeof capture> | undefined
         // The commit at the step's end is the agent's too, whomever it reports.
@@ -4046,7 +4174,8 @@ function createAgent(
      * together. A step names its component by ref, or by its label or row
      * text, whole words regardless of case and accents, so it can reach one
      * an earlier step brought onto the page. Stops at the first step that
-     * fails, and says which. A call or a step with the wrong shape, like a
+     * fails, and says which. The steps before it stay applied, with no
+     * rollback. A call or a step with the wrong shape, like a
      * value outside `args`, fails before any step runs. When `signal` aborts,
      * a step waiting on `allow` fails as cancelled and later steps don't run.
      */

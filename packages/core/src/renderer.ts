@@ -91,7 +91,9 @@ export { createListSnapshots } from "./foundation/kernel/controlled-lists"
 export { on } from "./foundation/kernel/events"
 export { applyGiven } from "./foundation/kernel/given"
 export {
+  adoptAuthored,
   applyAttrs,
+  keptForAuthor,
   markAuthored,
   releaseAttrs,
 } from "./foundation/kernel/live"
@@ -141,6 +143,7 @@ export {
   itemKey,
   type ListEmptyState,
   type ListStatusState,
+  type ReadonlyListData,
 } from "./foundation/lists/listbox-engine"
 export type { ListItemTextState } from "./foundation/lists/listbox-search"
 export { selectAllKey } from "./foundation/lists/listbox-keys"

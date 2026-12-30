@@ -13,6 +13,7 @@ import {
   SliderControl,
   SliderThumb,
   SliderTrack,
+  SliderValue,
 } from "@ui-sdk/react/slider"
 import * as React from "react"
 import { createRoot } from "react-dom/client"
@@ -83,6 +84,52 @@ function Fixture() {
         onValueChange={() => setAction(`${contents.inert} set`)}
         style={{ display: "contents" }}
       >
+        <div inert>
+          <SliderControl>
+            <SliderTrack className="slider-track">
+              <SliderThumb className="slider-thumb" />
+            </SliderTrack>
+          </SliderControl>
+        </div>
+      </Slider>
+      <Slider
+        aria-label={contents.beside}
+        defaultValue={20}
+        onValueChange={() => setAction(`${contents.beside} set`)}
+        style={{ display: "contents" }}
+      >
+        <span>20%</span>
+        <div inert>
+          <SliderControl>
+            <SliderTrack className="slider-track">
+              <SliderThumb className="slider-thumb" />
+            </SliderTrack>
+          </SliderControl>
+        </div>
+      </Slider>
+      <Slider
+        aria-label={contents.wrapped}
+        defaultValue={20}
+        onValueChange={() => setAction(`${contents.wrapped} set`)}
+        style={{ display: "contents" }}
+      >
+        <div className="row">
+          <div inert>
+            <SliderControl>
+              <SliderTrack className="slider-track">
+                <SliderThumb className="slider-thumb" />
+              </SliderTrack>
+            </SliderControl>
+          </div>
+        </div>
+      </Slider>
+      <Slider
+        aria-label={contents.value}
+        defaultValue={20}
+        onValueChange={() => setAction(`${contents.value} set`)}
+        style={{ display: "contents" }}
+      >
+        <SliderValue />
         <div inert>
           <SliderControl>
             <SliderTrack className="slider-track">

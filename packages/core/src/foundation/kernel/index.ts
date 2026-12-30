@@ -73,6 +73,7 @@ export {
   held,
   isAsleep,
   madeLabel,
+  markRoving,
   nextAsleep,
   onProps,
   partsOf,

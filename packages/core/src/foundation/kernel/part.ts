@@ -4,9 +4,9 @@
 // calls.
 import { afterBind } from "./after-bind"
 import { buttonKeydown, buttonKeyup } from "./button-keys"
-import { isButtonType, takesButtonType } from "./button-type"
+import { isButtonType, outranksPartType, takesButtonType } from "./button-type"
 import { checkFocus, checkRole, dev, warn } from "#dev"
-import { enforceHidden } from "../platform/style"
+import { enforceHidden, styleRoot } from "../platform/style"
 import { isComposing, on } from "./events"
 import type {
   AnySlot,
@@ -93,6 +93,9 @@ type PartOwner = {
   // Whether a render took an own id since parts last heard, which they hear
   // once the elements bind, so a part rendered before it points at it too.
   renamed?: boolean
+  // The first part `firstAsleep` found per slot, until one binds. A hydration
+  // that yields drops the parts rendered so far before they commit.
+  firsts?: Map<string, string>
 }
 
 const emptyState: Readonly<Record<string, never>> = Object.freeze({})
@@ -381,6 +384,18 @@ function attrs(part: Part, props = part.props, state = part.store.get()) {
   if (declared !== undefined) {
     result.role = role as Attrs[string]
   }
+  // A roving group's item keeps the tabindex the group gives it. Any other
+  // part's is a default the author's own replaces.
+  if (own?.tabindex !== undefined) {
+    const focus = definition.focus
+    const roving =
+      rovingSlots.get(part.store)?.has(part.slot) ||
+      (typeof focus === "function" ? focus(state, context!) : focus) ===
+        "roving"
+    if (!roving) {
+      ;(result as Record<symbol, boolean>)[authorsTabindex] = true
+    }
+  }
   if (
     part.el?.localName &&
     isButtonType(result.type) &&
@@ -410,6 +425,25 @@ const authorOwned = new Set([
   "enterkeyhint",
 ])
 
+const authorsTabindex = Symbol("authorsTabindex")
+const rovingSlots = new WeakMap<object, Set<string>>()
+
+/** Makes a slot's parts the items of a roving group, which keep the tabindex the group gives them. */
+function markRoving(store: object, slot: string) {
+  const slots = rovingSlots.get(store)
+  if (slots) {
+    slots.add(slot)
+  } else {
+    rovingSlots.set(store, new Set([slot]))
+  }
+}
+
+/** Whether the author's value for `name` replaces the one in `attrs`. */
+const ownedByAuthor = (name: string, attrs: Attrs) =>
+  authorOwned.has(name) ||
+  (name === "tabindex" &&
+    !!(attrs as Record<symbol, boolean | undefined>)[authorsTabindex])
+
 /**
  * The part's attributes without the ones the author gives, for `given(name)` to say which,
  * and without a made label reference when the author's `aria-label`, read by `valueOf`, names it.
@@ -422,9 +456,20 @@ function yieldToAuthor(
 ) {
   let result: Attrs | undefined
   for (const name in attrs) {
-    if (attrs[name] !== undefined && authorOwned.has(name) && given(name)) {
+    if (
+      attrs[name] !== undefined &&
+      ownedByAuthor(name, attrs) &&
+      given(name)
+    ) {
       ;(result ??= { ...attrs })[name] = undefined
     }
+  }
+  if (
+    attrs.type === "button" &&
+    given("type") &&
+    (!valueOf || outranksPartType(valueOf("type"), attrs.type))
+  ) {
+    ;(result ??= { ...attrs }).type = undefined
   }
   // A reference outranks `aria-label`, so one to ids ui-sdk made gives way to the author's.
   if (
@@ -710,14 +755,22 @@ function firstAsleep(view: object, slot: string) {
   if (!part) {
     return undefined
   }
-  let first: string | undefined
-  for (const other of ordered(part.owner).values()) {
+  const { owner } = part
+  let first = owner.firsts?.get(slot)
+  if (first !== undefined) {
+    return first
+  }
+  for (const other of ordered(owner).values()) {
     if (other.slot === slot) {
       if (other.el?.isConnected) {
         return other.key
       }
       first ??= other.key
     }
+  }
+  if (first !== undefined) {
+    owner.firsts ??= new Map()
+    owner.firsts.set(slot, first)
   }
   return first
 }
@@ -870,13 +923,14 @@ function bind(part: Part, el: HTMLElement, host: Host = { by: "core" }) {
   const binding = {}
   part.el = el
   kept.binding = binding
+  owner.firsts?.delete(part.slot)
   const cleanups = [lease(kept)]
   const flags = flagsOf(part)
   if (flags & writesButtonType && el.localName) {
     settleButtonType(part, el, host)
   }
   if (flags & canHide) {
-    enforceHidden(el.ownerDocument)
+    enforceHidden(styleRoot(el))
   }
 
   if (
@@ -1270,7 +1324,7 @@ export {
   AsleepPart,
   aliasReferences,
   attrs,
-  authorOwned,
+  ownedByAuthor,
   awake,
   bind,
   commit,
@@ -1285,6 +1339,7 @@ export {
   isAsleep,
   liveAttrs,
   madeLabel,
+  markRoving,
   nextAsleep,
   onProps,
   ordered,

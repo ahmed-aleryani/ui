@@ -2,12 +2,13 @@
 // re-renders nothing: a slot's `live` attributes, and its `direct` ones.
 import {
   attrs,
-  authorOwned,
   liveAttrs,
   madeLabel,
+  ownedByAuthor,
   references,
   subscribe,
 } from "./part"
+import { outranksPartType } from "./button-type"
 import type { Attrs, Part } from "./primitive-types"
 
 // A copied element carries references to ids its original's parts made,
@@ -111,7 +112,7 @@ function direct(names: readonly string[]) {
           }
           // An author's name or hint, rendered in place of the part's, stays.
           if (
-            authorOwned.has(name) &&
+            ownedByAuthor(name, values) &&
             current !== null &&
             current !== last[name]
           ) {
@@ -137,6 +138,16 @@ type Direct = ReturnType<typeof direct>
 
 const applied = new WeakMap<HTMLElement, Record<string, Map<string, string>>>()
 const found = new WeakMap<HTMLElement, Record<string, Map<string, string>>>()
+// Names a channel found the author's, which stay theirs while they're set, even
+// once the part's own value matches, like a tabindex of "-1" while disabled.
+const authored = new WeakMap<HTMLElement, Set<string>>()
+const markAuthor = (el: HTMLElement, name: string) => {
+  let names = authored.get(el)
+  if (!names) {
+    authored.set(el, (names = new Set()))
+  }
+  names.add(name)
+}
 let writing: HTMLElement | undefined
 // The part whose attributes are being written, for the label references it made.
 let writingPart: Part | undefined
@@ -184,7 +195,29 @@ function markAuthored(el: HTMLElement, name: string) {
   for (const values of Object.values(found.get(el) ?? {})) {
     values.delete(name)
   }
+  if (el.hasAttribute(name)) {
+    markAuthor(el, name)
+  }
 }
+
+/**
+ * Marks the attributes an element has before any channel writes to it as the
+ * author's, like the markup a custom element upgrades with, so one that
+ * matches the part's own value, like `tabindex="-1"` on a disabled button,
+ * stays theirs once the part's changes. Markup a part already wrote, like a
+ * server's or a copied component's, carries its `data-slot` and stays the part's.
+ */
+function adoptAuthored(el: HTMLElement) {
+  if (!applied.has(el) && !el.hasAttribute("data-slot")) {
+    for (const name of el.getAttributeNames()) {
+      markAuthor(el, name)
+    }
+  }
+}
+
+/** Whether a write kept `name` on `el` for its author, without reading the element. */
+const keptForAuthor = (el: HTMLElement, name: string) =>
+  authored.get(el)?.has(name) === true
 
 /** Whether `el` has `name` set by its author, not to a value a channel wrote. */
 function isAuthored(el: HTMLElement, name: string) {
@@ -276,10 +309,14 @@ function writeFirst(el: HTMLElement, attrs: Attrs, channel: string) {
     }
     if (
       current !== null &&
-      current !== value &&
-      authorOwned.has(name) &&
+      (current !== value || authored.get(el)?.has(name)) &&
+      ownedByAuthor(name, attrs) &&
       !madeReference(name, current)
     ) {
+      markAuthor(el, name)
+      continue
+    }
+    if (name === "type" && outranksPartType(current, value)) {
       continue
     }
     written.set(name, value)
@@ -310,7 +347,7 @@ function writeAgain(
   for (const name in attrs) {
     if (attrs[name] !== undefined) {
       hasDefined = true
-      if (authorOwned.has(name)) {
+      if (ownedByAuthor(name, attrs)) {
         hasAuthorOwned = true
       }
     }
@@ -348,7 +385,7 @@ function writeAgain(
   }
   if (!hasAuthorOwned && previous) {
     for (const name of previous.keys()) {
-      if (authorOwned.has(name)) {
+      if (ownedByAuthor(name, attrs)) {
         hasAuthorOwned = true
         break
       }
@@ -362,16 +399,20 @@ function writeAgain(
     authors = new Set<string>()
     read = new Map<string, string | null>()
     const checkAuthor = (name: string) => {
-      if (!authorOwned.has(name) || read!.has(name)) {
+      if (!ownedByAuthor(name, attrs) || read!.has(name)) {
         return
       }
       const current = el.getAttribute(name)
       read!.set(name, current)
-      if (
-        current === null ||
-        current === written.get(name) ||
-        madeReference(name, current)
-      ) {
+      if (current === null) {
+        authored.get(el)?.delete(name)
+        return
+      }
+      if (authored.get(el)?.has(name)) {
+        authors!.add(name)
+        return
+      }
+      if (current === written.get(name) || madeReference(name, current)) {
         return
       }
       for (const key in channels) {
@@ -391,6 +432,18 @@ function writeAgain(
     }
     for (const name of authors) {
       written.delete(name)
+      markAuthor(el, name)
+    }
+  }
+  // Unlike a name, a `submit` another part wrote, like a button's, outranks it too.
+  // The write below reuses this read, so a trigger's change reads its type once.
+  const type = written.get("type")
+  if (type !== undefined) {
+    const current = el.getAttribute("type")
+    ;(read ??= new Map()).set("type", current)
+    if (current !== previous?.get("type") && outranksPartType(current, type)) {
+      written.delete("type")
+      ;(authors ??= new Set()).add("type")
     }
   }
   // A reference outranks `aria-label`, so one to ids ui-sdk made gives way to the author's.
@@ -561,11 +614,13 @@ function styleDeclarations(css: string) {
 }
 
 export {
+  adoptAuthored,
   applyAttrs,
   direct,
   type Direct,
   isAuthored,
   keepFound,
+  keptForAuthor,
   live,
   type Live,
   markAuthored,
