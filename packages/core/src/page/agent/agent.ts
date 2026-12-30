@@ -14,7 +14,7 @@ import { documentOrder, inDocumentOrder } from "../../foundation/kernel/order"
 import { partState } from "../../foundation/kernel/part"
 import type { PrimitiveInstance } from "../../foundation/kernel/primitive-types"
 import { coveredByModal } from "../../foundation/popups/modal-inert"
-import { withoutFocus } from "../../foundation/popups/popup"
+import { freezesSoon, withoutFocus } from "../../foundation/popups/popup"
 import { foldText } from "../../foundation/text/match"
 import {
   confirmOf,
@@ -328,9 +328,9 @@ function numbered(entry: Entry, instance: PrimitiveInstance) {
   )
 }
 
-// The values of the items a person can't choose, like a disabled option, from the list's data
-// and its elements. A hidden item counts too, since its value can still be set, and so does
-// any part with an item's key, like a disabled trigger.
+// The values of the items a person can't choose, like a disabled option or an inert tab, from
+// the list's data and its elements. A hidden item counts too, since its value can still be
+// set, and so does any part with an item's key, like a disabled trigger.
 function disabledItems(entry: Entry, instance: PrimitiveInstance) {
   const disabled = new Set<string>()
   dataOf(entry, instance, disabled)
@@ -341,7 +341,8 @@ function disabledItems(entry: Entry, instance: PrimitiveInstance) {
       items.has(part.key) &&
       ((part.props as { disabled?: unknown } | undefined)?.disabled === true ||
         part.el.matches(":disabled") ||
-        part.el.getAttribute("aria-disabled") === "true")
+        part.el.getAttribute("aria-disabled") === "true" ||
+        (part.slot === "tab" && !!part.el.closest("[inert]")))
     ) {
       disabled.add(
         keyFor(instance)(
@@ -588,11 +589,15 @@ const onPage = (el: Element) =>
   boxesOf(el).some((box) => !isInertBox(box)) && !isOffLimits([el])
 
 // Inert content takes nothing from a person, like the page behind a modal dialog.
-// Parts with a box of their own say, since a child that isn't a part, like a
-// label beside inert controls, changes nothing. Children say only when none has.
+// Parts with a box of their own say, and not one that only shows the value, nor a
+// child that isn't a part, like a label beside inert controls. Else children say.
 function isInert(parts: Bound[]) {
   const boxes = parts.map((part) => boxesOf(part.el))
-  const own = boxes.flatMap((box, at) => (box[0] === parts[at].el ? box : []))
+  const own = boxes.flatMap((box, at) =>
+    box[0] === parts[at].el && !box[0].matches('output, [role="status"]')
+      ? box
+      : []
+  )
   const shown = own.length > 0 ? own : boxes.flat()
   return shown.length > 0 && shown.every(isInertBox)
 }
@@ -1294,6 +1299,25 @@ function createAgent(
     const section = entry.sections?.at(-1)
     return section ? `${described(entry)} (in ${section})` : described(entry)
   }
+
+  // A modal is open in its state a render before it's drawn, and makes the page
+  // behind it inert a paint after that. Until both, what it covers is in reach.
+  // A hidden page doesn't paint, so it isn't waited for there.
+  const opening = (drawnOnly = false) =>
+    [...entries.values()].find((entry) => {
+      const instance = entry.instance.deref()
+      const state = instance?.get() as { open?: unknown; modal?: unknown }
+      if (state?.open !== true || state.modal !== true) {
+        return false
+      }
+      const contents = bound(instance!)
+        .filter((part) => part.slot === "content")
+        .map((part) => part.el)
+      return (
+        !contents.some((el) => el.isConnected && !el.hidden) ||
+        (!drawnOnly && !document.hidden && contents.some(freezesSoon))
+      )
+    })
 
   const above = () =>
     live()
@@ -2496,6 +2520,21 @@ function createAgent(
       action,
       action === "press" && typeof args[0] === "string" ? args[0] : undefined
     )
+    // A press with nothing but text from a component's row may name something
+    // beside it, like a link, so it presses nothing.
+    const words = wordsOf(ref.split(">").at(-1)!)
+    if (
+      action === "press" &&
+      !args.length &&
+      ref !== entry.ref &&
+      words.trim() &&
+      wordsOf(entry.row ?? "").includes(words) &&
+      !wordsOf(entry.label ?? "").includes(words)
+    ) {
+      throw new Error(
+        `"${ref}" is text on the row of ${described(entry)}, not its name. To press it, use its ref, ${entry.ref}.`
+      )
+    }
     found?.()
     // A check changes nothing: the component's value, that value's label or
     // its row text is what the step says, or the steps after it don't run.
@@ -3264,14 +3303,50 @@ function createAgent(
         .flat()
         .filter((value) => value !== undefined && value !== null)
     }
+    // A press on another component's part also asks what it changes there,
+    // like the step a stepper's Next enters and the one it leaves.
+    const pressTargets = (button: Element) => [
+      button,
+      ...[...entries.values()].flatMap((other) => {
+        const owner = other.instance.deref()
+        const presses = other.agent?.presses
+        if (!owner || !presses) {
+          return []
+        }
+        const inside = bound(owner)
+        const part = inside
+          .filter((each) => each.el.contains(button))
+          .reduce<Bound | undefined>(
+            (inner, each) =>
+              !inner || inner.el.contains(each.el) ? each : inner,
+            undefined
+          )
+        if (!part) {
+          return []
+        }
+        const keys = new Set(
+          [presses(owner.api, part)]
+            .flat()
+            .filter((key) => key != null)
+            .map(String)
+        )
+        return inside.filter((each) => keys.has(each.key)).map(({ el }) => el)
+      }),
+    ]
     // A press asks the button it clicks, and any other step the component's
     // own elements and the item it names, so a marked change has no unmarked
     // way around it, like choosing a marked menu item by its value.
     const targets = () =>
-      press ? [press.button, ...targetsOf()] : targetsOf(changed())
+      press
+        ? [...pressTargets(press.button), ...targetsOf()]
+        : targetsOf(changed())
     const askToRun = () =>
       press
-        ? ask(args, [press.button], `press "${textOrName(press.button)}"`)
+        ? ask(
+            args,
+            pressTargets(press.button),
+            `press "${textOrName(press.button)}"`
+          )
         : ask(args, targets(), "make this change")
     try {
       // What `allow` saw can change while it decides, like a mark the page adds, which asks again.
@@ -3726,6 +3801,24 @@ function createAgent(
       unread = 0
       stepped = undefined
       try {
+        for (
+          let waited = 0;
+          opening() && waited < 5000 && !callerSignal?.aborted;
+          waited += 50
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        if (callerSignal?.aborted) {
+          throw new Error(`${step.action} on ${step.ref} was cancelled.`)
+        }
+        const drawing = opening(true)
+        if (drawing) {
+          // One the agent can't see, like one inside `data-agent-hidden`, isn't named.
+          const seen = live().some(({ entry }) => entry === drawing)
+          throw new Error(
+            `${seen ? `${drawing.label ?? drawing.component} (${drawing.ref}) is open and` : "What is open is"} not on the page yet, so ${step.action} on ${step.ref} didn't run. Send it again once it shows.`
+          )
+        }
         const prior = capture()
         let found: ReturnType<typeof capture> | undefined
         // The commit at the step's end is the agent's too, whomever it reports.

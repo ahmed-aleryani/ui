@@ -266,6 +266,7 @@ const unreadByField = {
   name: [],
   form: [],
   controlId: [],
+  focused: [],
   platform: [],
   cursor: [],
 } satisfies Record<
@@ -344,7 +345,7 @@ const numberInputPrimitive = /* @__PURE__ */ definePrimitive({
       options.value !== undefined
         ? options.value
         : (options.defaultValue ?? null)
-    const base = { ...settings(options), pageLocale: null }
+    const base = { ...settings(options), pageLocale: null, focused: false }
     return {
       ...base,
       value,
@@ -412,6 +413,7 @@ const numberInputPrimitive = /* @__PURE__ */ definePrimitive({
         wheel: [],
         name: [],
         form: [],
+        focused: [],
         cursor: [],
       }),
       state: fieldState,
@@ -433,7 +435,9 @@ const numberInputPrimitive = /* @__PURE__ */ definePrimitive({
           el && api.internal.type((el as HTMLInputElement).value, event),
         keydown: (event, { api }) => api.internal.keydown(event),
         keyup: (event, { api }) => api.internal.keyup(event),
-        focusout: (event, { api }) => api.internal.commitText(event),
+        focusin: (event, { api, el }) =>
+          el && api.internal.focusin(el as HTMLInputElement),
+        focusout: (event, { api }) => api.internal.focusout(event),
       },
       bind: (el, { api, store }) => {
         const input = el as HTMLInputElement
@@ -478,6 +482,9 @@ const numberInputPrimitive = /* @__PURE__ */ definePrimitive({
           () => input.removeEventListener("wheel", onWheel),
           () => input.removeEventListener("beforeinput", onBeforeInput),
         ]
+        if (input.matches(":focus")) {
+          api.internal.focusin(input)
+        }
         return () => cleanups.forEach((cleanup) => cleanup())
       },
     }),

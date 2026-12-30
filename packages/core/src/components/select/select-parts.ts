@@ -146,9 +146,9 @@ function listName(state: SelectState, id: string, api: SelectApi) {
   }
 }
 
-// An option shows the highlight and its own entry in the listing, which
-// covers the query and the value. Every other key is named here, so a key the
-// state gains later is a type error until someone decides whether options read it.
+// An option shows the highlight, its own entry in the listing (which covers
+// the query and the value), and whether real focus reaches it. Every other key
+// is named here, so a new state key is a type error until options decide.
 const unreadByItems = {
   open: [],
   mounted: [],
@@ -173,9 +173,6 @@ const unreadByItems = {
   pageLocale: [],
   query: [],
   composingFrom: [],
-  searchable: [],
-  focusInList: [],
-  virtualFocus: [],
   status: [],
   mounts: [],
   settled: [],
@@ -187,7 +184,10 @@ const unreadByItems = {
   described: [],
   modal: [],
 } satisfies Record<
-  Exclude<keyof SelectState, "highlighted" | "listing">,
+  Exclude<
+    keyof SelectState,
+    "highlighted" | "listing" | "searchable" | "focusInList" | "virtualFocus"
+  >,
   readonly never[]
 >
 
@@ -460,7 +460,7 @@ const selectSlots = (slot: SlotFactory<SelectState, SelectApi>) => ({
       const { selected, disabled } = itemState(state, key, props, api)
       return {
         id: `${id}-option-${idPart(key)}`,
-        tabindex: "-1",
+        tabindex: virtual(state) ? undefined : "-1",
         "aria-selected": String(selected),
         "aria-disabled": disabled ? "true" : undefined,
         ...positionAttrs(props.index, api.internal.listbox),

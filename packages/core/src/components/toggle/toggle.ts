@@ -430,7 +430,7 @@ const togglePrimitive = /* @__PURE__ */ definePrimitive({
   slots: (slot) => ({
     root: slot<{}, ToggleState>({
       ...buttonRole((state: State) => state.element),
-      focus: "tab-stop",
+      focus: (state) => (state.roving ? "roving" : "tab-stop"),
       state: (state) => ({
         pressed: state.pressed === true,
         mixed: state.pressed === "mixed",

@@ -6,7 +6,12 @@ import { dialogApi, type DialogState } from "../dialog/dialog-api"
 import type { DialogSharedOptions } from "../dialog/dialog"
 import type { Sheet, SheetOutlet } from "../../foundation/popups/sheet"
 import { parentSheet, sheetLayers } from "../../foundation/popups/sheet-layers"
-import type { PhysicalSide } from "../../foundation/platform/sides"
+import { isRTL } from "../../foundation/platform/env"
+import {
+  isLogical,
+  physicalSide,
+  type PhysicalSide,
+} from "../../foundation/platform/sides"
 import type {
   DrawerOptions,
   DrawerOutletProps,
@@ -240,6 +245,13 @@ function drawerApiBody(
       }
     }
   )
+  // Left to right until the content binds, as on the server.
+  let content: HTMLElement | undefined
+  deriveFromOptions(context, ["side"], (_, state, arriving: DrawerOptions) => {
+    const logical = arriving.side ?? "bottom"
+    const side = physicalSide(logical, isLogical(logical) && isRTL(content))
+    return side === state.side ? undefined : { side }
+  })
   // The modal setting in effect: none while the page behind is usable.
   deriveState(context, ["modal"], ({ interactive, modalSetting }) => ({
     modal: interactive ? false : modalSetting,
@@ -337,6 +349,7 @@ function drawerApiBody(
     backdrop: () => HTMLElement | undefined
   ) {
     attached = [el, host, backdrop]
+    content = el
     // One sheet per drawer: a content bound again replaces the last one.
     sheet?.destroy()
     sheet = undefined

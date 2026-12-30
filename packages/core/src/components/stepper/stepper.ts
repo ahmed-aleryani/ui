@@ -1,6 +1,7 @@
 import { dev } from "#dev"
 import { checkName } from "#name-check"
 import { orientationOf } from "../../foundation/focus/collection"
+import { createFocusRecovery } from "../../foundation/focus/focus-recovery"
 import { createRovingFocus } from "../../foundation/focus/roving-focus"
 import { idPart } from "../../foundation/kernel/attrs"
 import {
@@ -282,7 +283,7 @@ const checkPartName =
 function stepperApiBody(
   context: PrimitiveContext<StepperOptions, State, string>
 ) {
-  const { store, options, props } = context
+  const { store, options, props, element } = context
   const change = createChange(context)
   const controlled = () => options().value !== undefined
   const latestState = () => ({ ...store.get(), value: change.latest("value") })
@@ -459,6 +460,15 @@ function stepperApiBody(
     return to !== null && select(to, options)
   }
 
+  // A field whose panel leaves with its step, like after a form's submit,
+  // hands focus to the step that holds the tab stop.
+  const recovery = createFocusRecovery({
+    fallback: () => {
+      const { stop } = store.get()
+      return stop === null ? null : element("trigger", stop)
+    },
+  })
+
   // A value from options brings the tab stop in the same pass.
   deriveFromOptions(context, ["stop"], (synced, state) => {
     if (!("value" in synced) || synced.value === state.value) {
@@ -488,6 +498,7 @@ function stepperApiBody(
     focus: () => roving.focus(),
     internal: {
       roving,
+      recovery,
       // A web component's `value` property, set like a controlled value: any
       // step, with no event.
       place: (value: string | null) => store.set({ value }),
@@ -496,6 +507,8 @@ function stepperApiBody(
       current: () => currentOf(store.get()),
       reachable,
       canStep: (state: State, by: 1 | -1) => stepFrom(state, by) !== null,
+      // The step Next or Back would go to now.
+      toward: (by: 1 | -1) => stepFrom(latestState(), by),
       keydown(event: KeyboardEvent, el: HTMLElement) {
         if (!event.defaultPrevented) {
           roving.keydown(event, el)
@@ -705,6 +718,7 @@ const stepperPrimitive = /* @__PURE__ */ definePrimitive({
             : undefined,
         "data-orientation": state.orientation,
       }),
+      bind: (el, part) => part.api.internal.recovery.bind(el, part),
     }),
 
     previous: slot<{}, StepperPreviousState>({
@@ -729,9 +743,24 @@ const stepperPrimitive = /* @__PURE__ */ definePrimitive({
       bind: dev ? checkPartName("StepperNext") : undefined,
     }),
   }),
-  // Next and Back name no step, so the agent bridge couldn't ask a marked step
-  // before entering it. `setValue` names the step and asks it, and the one it leaves.
-  agent: { actions: ["setValue"], current: (api) => api.internal.current() },
+  // Next and Back name no step, so `setValue` is the action: it names the step
+  // and asks it, and the one it leaves. A press on Next, Back or a step, like
+  // one through the dialog around them, asks the same two.
+  agent: {
+    actions: ["setValue"],
+    current: (api) => api.internal.current(),
+    presses: (api, { slot, key }) => {
+      const to =
+        slot === "next"
+          ? api.internal.toward(1)
+          : slot === "previous"
+            ? api.internal.toward(-1)
+            : slot === "trigger"
+              ? key
+              : null
+      return to === null ? [] : [api.internal.current(), to]
+    },
+  },
 })
 
 /**

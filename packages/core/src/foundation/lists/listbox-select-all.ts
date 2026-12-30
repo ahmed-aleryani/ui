@@ -163,7 +163,9 @@ function selectAllPart<
     present: (state) => state.multiple,
     state: (state, { api, key }) => selectAllState(api, key, state),
     role: "option",
-    focus,
+    // Real focus in the list makes it an item of the list's roving group.
+    focus: (state) =>
+      focus === "roving" || state.focusInList ? "roving" : focus,
     attrs: (state, { id, api, key }) => {
       const { checked, indeterminate, disabled } = selectAllState(
         api,

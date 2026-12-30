@@ -51,6 +51,7 @@ import {
   type PopupFocusTarget,
   type PopupShell,
   type ReturnMode,
+  unfrozen,
 } from "./popup"
 
 const selectableTypes = new Set([
@@ -595,6 +596,7 @@ function showPopup<
           : behavior.blocking,
       outsidePress: behavior.outsidePress,
       shield: behavior.shield,
+      passive: options.preset === "tooltip" || options.preset === "hoverCard",
       component: options.owner?.component,
       id: options.owner?.id,
       el,
@@ -732,9 +734,11 @@ function showPopup<
       liftCover = undefined
       own.keep = inert.keep
       releaseInert = releaseOwnInert = inert
+      unfrozen.delete(el)
       frozen?.(focused)
     }
     const thawPage = () => {
+      unfrozen.delete(el)
       wantsFreeze = false
       liftCover?.()
       liftCover = undefined
@@ -748,10 +752,14 @@ function showPopup<
     }
     if (modal.inertAndLock) {
       // Both restyle the whole page, which on a phone takes longer than drawing
-      // the popup. So they wait until the popup has painted.
-      pendingFreeze = afterPaint(() => {
+      // the popup. So they wait until the popup has painted, or until a Tab,
+      // which from the body or the page would otherwise reach the page.
+      unfrozen.add(el)
+      const freezeDeferred = () => {
+        pendingFreeze?.()
         pendingFreeze = undefined
         if (!store.get().open) {
+          unfrozen.delete(el)
           return
         }
         // Focus that rested on the page, inert now, moves in.
@@ -765,7 +773,22 @@ function showPopup<
             initialFocus(config.initialFocus, config.chosenFocus)
           }
         })
-      })
+      }
+      const cancelPaint = afterPaint(freezeDeferred)
+      const stopTab = on(
+        el.ownerDocument,
+        "keydown",
+        (event) => {
+          if (event.key === "Tab") {
+            freezeDeferred()
+          }
+        },
+        { capture: true }
+      )
+      pendingFreeze = () => {
+        cancelPaint()
+        stopTab()
+      }
     }
     remodal = () => {
       const next = self.quiet ? modalTriple(false) : options.modal()

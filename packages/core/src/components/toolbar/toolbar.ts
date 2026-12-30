@@ -562,6 +562,7 @@ const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
     }),
 
     link: slot<Pick<ItemProps, "groupDisabled">, ToolbarLinkState>({
+      focus: "roving",
       props: {
         id: "id",
         groupDisabled: { kind: "boolean", from: "group.disabled" },
@@ -588,6 +589,7 @@ const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
 
     // A text field. Arrows move its caret, and leave it only from the end they point at.
     input: slot<ItemProps, ToolbarInputState>({
+      focus: "roving",
       props: {
         id: "id",
         disabled: "boolean",

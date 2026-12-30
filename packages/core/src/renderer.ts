@@ -91,7 +91,9 @@ export { createListSnapshots } from "./foundation/kernel/controlled-lists"
 export { on } from "./foundation/kernel/events"
 export { applyGiven } from "./foundation/kernel/given"
 export {
+  adoptAuthored,
   applyAttrs,
+  keptForAuthor,
   markAuthored,
   releaseAttrs,
 } from "./foundation/kernel/live"

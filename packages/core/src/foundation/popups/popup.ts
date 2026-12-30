@@ -565,6 +565,10 @@ type PopupShell<
   restoreScroll: (el: HTMLElement) => void
 }
 
+// Modal popups that are drawn and haven't made the page behind them inert yet.
+const unfrozen = new WeakSet<HTMLElement>()
+const freezesSoon = (el: Element) => unfrozen.has(el as HTMLElement)
+
 function createPopupLayer<
   State extends { open: boolean; mounted: boolean },
   Reason extends string = string,
@@ -978,6 +982,7 @@ const focusableSelector =
 
 export {
   focusableSelector,
+  freezesSoon,
   type AttachConfig,
   createPopupLayer,
   createPopupController,
@@ -1011,5 +1016,6 @@ export {
   resetPopoverStyles,
   type ReturnMode,
   shownCode,
+  unfrozen,
   withoutFocus,
 }
