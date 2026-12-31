@@ -958,7 +958,22 @@ const comboboxChips = /* @__PURE__ */ (() => ({
             report: api.internal.setVisibleChips,
             onChipsChange: (listener) => {
               chipsChanged.set(api, listener)
-              return () => chipsChanged.delete(api)
+              // Chips that only move keep their elements, so a new order is
+              // read once it renders.
+              let value = store.get().value
+              let frame = 0
+              const unsubscribe = store.subscribe(() => {
+                if (store.get().value !== value) {
+                  value = store.get().value
+                  cancelAnimationFrame(frame)
+                  frame = requestAnimationFrame(listener)
+                }
+              })
+              return () => {
+                chipsChanged.delete(api)
+                unsubscribe()
+                cancelAnimationFrame(frame)
+              }
             },
           })
         })

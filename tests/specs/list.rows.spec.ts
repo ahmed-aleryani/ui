@@ -192,6 +192,26 @@ test.describe("chips that collapse", { tag: "@enhancement" }, () => {
     expect(count.x + count.width).toBeLessThanOrEqual(box.x + box.width)
   })
 
+  test("reordering the value collapses the chips again", async ({
+    page,
+    open,
+    framework,
+  }) => {
+    test.skip(
+      !framework.startsWith("web"),
+      "Only web components have the value property."
+    )
+    await open("combobox", { multiple: "", overflow: "", value: "br,de,cl,ar" })
+    await expect(page.getByText("+3 more")).toBeVisible()
+    await page
+      .locator("ui-combobox")
+      .evaluate((el: HTMLElement & { value: string[] }) => {
+        el.value = ["br", "cl", "de", "ar"]
+      })
+    await expect(chip(page, "Chile")).toBeVisible()
+    await expect(page.getByText("+2 more")).toBeVisible()
+  })
+
   test("a value text lists two labels and counts the rest, in the page's language", async ({
     page,
     open,
