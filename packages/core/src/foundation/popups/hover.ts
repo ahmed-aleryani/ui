@@ -20,12 +20,12 @@ function createHoverIntent(options: {
   let openTimer: ReturnType<typeof setTimeout> | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
   let stopBridge: (() => void) | undefined
-  let waiting = false
+  let waiting: PointerEvent | undefined
 
   function stopWatching() {
     stopBridge?.()
     stopBridge = undefined
-    waiting = false
+    waiting = undefined
   }
 
   // Forgets any pending open or close, like after a press.
@@ -39,7 +39,7 @@ function createHoverIntent(options: {
     stopWatching()
     clearTimeout(closeTimer)
     if (options.held?.()) {
-      waiting = true
+      waiting = event
       return
     }
     closeTimer = setTimeout(() => options.close(event), options.closeDelay())
@@ -48,10 +48,10 @@ function createHoverIntent(options: {
   return {
     clear,
     // Whether the pointer is crossing to the popup, or a nested one holds it.
-    holding: () => stopBridge !== undefined || waiting,
-    // A nested popup let go of the pointer, so a close it held goes ahead.
-    release(event: PointerEvent) {
-      if (waiting) {
+    holding: () => stopBridge !== undefined || waiting !== undefined,
+    // A nested popup let go of the pointer, or went away, so a close it held goes ahead.
+    release(event = waiting) {
+      if (waiting && event) {
         scheduleClose(event)
       }
     },

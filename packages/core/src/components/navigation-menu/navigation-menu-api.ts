@@ -385,7 +385,10 @@ function navigationMenuApiBody(
   })
   if (parent) {
     parent.api.internal.nested.add(intent)
-    context.onDestroy(() => parent.api.internal.nested.delete(intent))
+    context.onDestroy(() => {
+      parent.api.internal.nested.delete(intent)
+      parent.api.internal.hover.release()
+    })
   }
   // Crossing other triggers on the way to the open panel doesn't switch to them.
   const aim = createSafeArea()
