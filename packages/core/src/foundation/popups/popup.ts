@@ -36,7 +36,7 @@ import {
 import { isAfter } from "../kernel/order"
 import { isHandingOver } from "../kernel/primitive"
 import { whenConnected } from "../platform/connected"
-import { isBrowser } from "../platform/env"
+import { isBrowser, isMacSafari } from "../platform/env"
 import {
   afterPaint,
   ahead,
@@ -1214,6 +1214,16 @@ function createPopupLayer<
       const target = plan === "popup" ? shown.el : resolve?.()
       if (!target) {
         return
+      }
+      // VoiceOver often misses focus that goes straight to a control in a dialog
+      // that just showed, so the dialog itself takes it first.
+      const focused = activeElement()
+      if (
+        options.preset === "dialog" &&
+        isMacSafari() &&
+        !(focused && composedContains(shown.el, focused))
+      ) {
+        moveFocus(shown.el)
       }
       moveFocus(target)
       // The target's focus handler can close the popup.

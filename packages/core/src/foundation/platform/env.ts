@@ -10,6 +10,16 @@ function isIOS() {
   )
 }
 
+// Safari on a Mac, and not on an iPad that reports one.
+function isMacSafari() {
+  return (
+    isBrowser &&
+    /^Mac/.test(navigator.platform) &&
+    /^Apple/.test(navigator.vendor) &&
+    !isIOS()
+  )
+}
+
 function isAndroid() {
   return isBrowser && /Android/i.test(navigator.userAgent)
 }
@@ -31,4 +41,4 @@ function cssSupports(property: string, value: string) {
   )
 }
 
-export { cssSupports, isAndroid, isBrowser, isIOS, isRTL }
+export { cssSupports, isAndroid, isBrowser, isIOS, isMacSafari, isRTL }

@@ -36,7 +36,7 @@ Things that cost real debugging time. Read them before you write core or adapter
 
 - **Never hide content with `visibility: hidden` while positioning.** Hidden elements can't take focus. Positioning settles in microtasks before paint anyway.
 - **Never put `popover` in `attrs`.** The browser hides `[popover]:not(:popover-open)`, so server-rendered open content stays invisible until JavaScript runs. `createPopup` sets it in `bind`.
-- **Initial focus** runs in a `queueMicrotask` after the popup binds, because items bind in the same commit. Focus after a pointer open runs in `requestAnimationFrame`, so the browser's own mousedown focus doesn't undo it. Any delayed focus must check the component is still open.
+- **Initial focus** runs in a `queueMicrotask` after the popup binds, because items bind in the same commit. Focus after a pointer open runs in `requestAnimationFrame`, so the browser's own mousedown focus doesn't undo it. In Safari on a Mac, a dialog takes focus itself before its first control does, because VoiceOver often misses focus that goes straight to the control. Any delayed focus must check the component is still open.
 - **Nested popups are DOM descendants of their parent.** Key events bubble through the parent, so handlers check that the closest popup is their own, and specs locate popups by name.
 - **Collections read on every key or hover** keep a cached order with `createOrder()` from `kernel/order.ts`. `elements()` sorts on each call, so don't call it per key.
 - **Typeahead** reads text through `textOf(el)`, which skips `aria-hidden` text such as shortcuts. Space continues a search only while it still matches.

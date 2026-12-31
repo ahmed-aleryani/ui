@@ -11,7 +11,14 @@ export {
   opensElsewhere,
 } from "./button"
 export { whenConnected } from "./connected"
-export { cssSupports, isAndroid, isBrowser, isIOS, isRTL } from "./env"
+export {
+  cssSupports,
+  isAndroid,
+  isBrowser,
+  isIOS,
+  isMacSafari,
+  isRTL,
+} from "./env"
 export { isField } from "./field"
 export { measureViewportEarly, trackKeyboard } from "./keyboard"
 export {

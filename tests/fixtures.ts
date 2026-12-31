@@ -277,7 +277,8 @@ async function recordDialogNamesAtFocus(page: Page) {
       const dialog = (event.target as Element).closest(
         '[role="dialog"], [role="alertdialog"]'
       )
-      if (!dialog) {
+      // Safari on a Mac focuses the dialog, then its control: one move in.
+      if (!dialog || dialog.contains(event.relatedTarget as Node | null)) {
         return
       }
       const name =

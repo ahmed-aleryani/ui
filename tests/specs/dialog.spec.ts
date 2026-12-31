@@ -515,6 +515,36 @@ test.describe("focus", () => {
     await expect(field(page)).toBeFocused()
   })
 
+  test("the dialog takes focus just before its field in Safari on a Mac", async ({
+    page,
+    open,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { get: () => "MacIntel" })
+      Object.defineProperty(navigator, "vendor", {
+        get: () => "Apple Computer, Inc.",
+      })
+    })
+    await open("dialog")
+    await trigger(page).focus()
+    await page.evaluate(() => {
+      document.body.dataset.focused = ""
+      document.addEventListener("focusin", (event) => {
+        const el = event.target as Element
+        document.body.dataset.focused += `${el.getAttribute("role") ?? el.localName} `
+      })
+    })
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("Grace")
+    await expect(field(page)).toHaveValue("Grace")
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-focused",
+      "dialog input "
+    )
+    await page.keyboard.press("Escape")
+    await expect(trigger(page)).toBeFocused()
+  })
+
   test("a touch press focuses the dialog itself, so no on-screen keyboard appears", async ({
     browser,
     framework,
