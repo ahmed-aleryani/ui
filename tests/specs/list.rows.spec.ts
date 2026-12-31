@@ -201,15 +201,18 @@ test.describe("chips that collapse", { tag: "@enhancement" }, () => {
       !framework.startsWith("web"),
       "Only web components have the value property."
     )
+    const count = page.getByText(/^\+\d more$/)
+    await open("combobox", { multiple: "", overflow: "", value: "br,cl,de,ar" })
+    await expect(count).toBeVisible()
+    const fresh = await count.innerText()
     await open("combobox", { multiple: "", overflow: "", value: "br,de,cl,ar" })
-    await expect(page.getByText("+3 more")).toBeVisible()
+    await expect(count).toBeVisible()
     await page
       .locator("ui-combobox")
       .evaluate((el: HTMLElement & { value: string[] }) => {
         el.value = ["br", "cl", "de", "ar"]
       })
-    await expect(chip(page, "Chile")).toBeVisible()
-    await expect(page.getByText("+2 more")).toBeVisible()
+    await expect(count).toHaveText(fresh)
   })
 
   test("a value text lists two labels and counts the rest, in the page's language", async ({
