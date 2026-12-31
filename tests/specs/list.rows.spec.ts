@@ -174,6 +174,24 @@ test.describe("chips that collapse", { tag: "@enhancement" }, () => {
     await expect(page.getByText(/^\+\d more$/)).toBeHidden()
   })
 
+  test("selecting all at once collapses the chips that don't fit", async ({
+    page,
+    open,
+  }) => {
+    await open("combobox", { multiple: "", overflow: "", "select-all": "" })
+    await page.getByRole("combobox", { name: "Country" }).focus()
+    await page.keyboard.press("ArrowDown")
+    await expect(option(page, "Select all")).toHaveAttribute(
+      "data-highlighted",
+      ""
+    )
+    await page.keyboard.press("Enter")
+    await expect(page.getByText(/^\+\d+ more$/)).toBeVisible()
+    const box = (await page.getByRole("toolbar").boundingBox())!
+    const count = (await page.getByText(/^\+\d+ more$/).boundingBox())!
+    expect(count.x + count.width).toBeLessThanOrEqual(box.x + box.width)
+  })
+
   test("a value text lists two labels and counts the rest, in the page's language", async ({
     page,
     open,

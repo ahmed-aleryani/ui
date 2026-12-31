@@ -189,6 +189,7 @@ function collapsed(state: ComboboxState, api: ComboboxApi, value: unknown) {
   )
 }
 
+const chipsChanged = new WeakMap<object, () => void>()
 // The chips that don't fit, the same object until that changes.
 const overflowMemo = new WeakMap<object, ComboboxChipsOverflowState>()
 // Inputs a native label just passed a click on to, for this task.
@@ -874,6 +875,12 @@ const comboboxChips = /* @__PURE__ */ (() => ({
         "data-disabled": isLocked(state) ? "" : undefined,
         "data-value": api.internal.keyOf(props.value),
       }),
+      // The store changes before new chips render, so they say when they come
+      // and go.
+      bind(_, { api }) {
+        chipsChanged.get(api)?.()
+        return () => chipsChanged.get(api)?.()
+      },
       on: {
         keydown(event, { api, el, props }) {
           const list = api.internal.visibleChips()
@@ -949,7 +956,10 @@ const comboboxChips = /* @__PURE__ */ (() => ({
             overflow: el,
             input: api.internal.inputElement,
             report: api.internal.setVisibleChips,
-            subscribe: store.subscribe,
+            onChipsChange: (listener) => {
+              chipsChanged.set(api, listener)
+              return () => chipsChanged.delete(api)
+            },
           })
         })
         // Web components without their own content show the count.
