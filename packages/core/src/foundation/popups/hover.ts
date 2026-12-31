@@ -14,14 +14,18 @@ function createHoverIntent(options: {
   closeDelay: () => number
   // Closes the popup, after the delay.
   close: (event: PointerEvent) => void
+  // Whether a nested popup holds the pointer. Closing then waits for `release`.
+  held?: () => boolean
 }) {
   let openTimer: ReturnType<typeof setTimeout> | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
   let stopBridge: (() => void) | undefined
+  let waiting = false
 
   function stopWatching() {
     stopBridge?.()
     stopBridge = undefined
+    waiting = false
   }
 
   // Forgets any pending open or close, like after a press.
@@ -34,11 +38,23 @@ function createHoverIntent(options: {
   function scheduleClose(event: PointerEvent) {
     stopWatching()
     clearTimeout(closeTimer)
+    if (options.held?.()) {
+      waiting = true
+      return
+    }
     closeTimer = setTimeout(() => options.close(event), options.closeDelay())
   }
 
   return {
     clear,
+    // Whether the pointer is crossing to the popup, or a nested one holds it.
+    holding: () => stopBridge !== undefined || waiting,
+    // A nested popup let go of the pointer, so a close it held goes ahead.
+    release(event: PointerEvent) {
+      if (waiting) {
+        scheduleClose(event)
+      }
+    },
     // The pointer entered the trigger or the popup. Entering either keeps an
     // open popup open. From the trigger, `open` runs after `delay`, at once
     // for 0. Touch has no hover, so a tap never counts.
